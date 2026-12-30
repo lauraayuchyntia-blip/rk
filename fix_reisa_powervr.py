@@ -123,6 +123,41 @@ def patch_project_binary_logging(data: bytes) -> tuple[bytes, int]:
         out += struct.pack("<I", len(v)) + v
     return bytes(out), len(overrides)
 
+
+def patch_reisa_scn_subviewport(data: bytes) -> tuple[bytes, int]:
+    """Fix PowerVR GE8320 GL_MAX_TEXTURE_SIZE (4096) failure:
+    log.txt showed:
+      IsLegalRangeTex: height is too large (GL_INVALID_VALUE)
+      Could not create render target, status: 36054 (GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT)
+    Reisa.scn allocates SubViewport(3000, 4654) -> height 4654 > 4096!
+    Scale SubViewport & GDCubismUserModel inside by 0.5x so height = 2327 <= 4096.
+    """
+    b = bytearray(data)
+    hits = 0
+
+    # 1. SubViewport.size: Vector2i(3000, 4654) -> Vector2i(1500, 2327)
+    old_sz = struct.pack("<III", 45, 3000, 4654)
+    new_sz = struct.pack("<III", 45, 1500, 2327)
+    if old_sz in b:
+        b = b.replace(old_sz, new_sz, 1)
+        hits += 1
+
+    # 2. GDCubismUserModel.position: Vector2(1500.0, 2327.0) -> Vector2(750.0, 1163.5)
+    old_pos = struct.pack("<Iff", 10, 1500.0, 2327.0)
+    new_pos = struct.pack("<Iff", 10, 750.0, 1163.5)
+    if old_pos in b:
+        b = b.replace(old_pos, new_pos, 1)
+        hits += 1
+
+    # 3. GDCubismUserModel.scale: Vector2(0.54, 0.54) -> Vector2(0.27, 0.27)
+    old_sc = struct.pack("<Iff", 10, 0.54, 0.54)
+    new_sc = struct.pack("<Iff", 10, 0.27, 0.27)
+    if old_sc in b:
+        b = b.replace(old_sc, new_sc, 1)
+        hits += 1
+
+    return bytes(b), hits
+
 def main():
     if len(sys.argv) == 1:
         in_apk, out_apk = DEFAULT_APK_URL, "unsigned.apk"
@@ -151,7 +186,12 @@ def main():
                 continue
             data = zin.read(name)
 
-            if name == "assets/project.binary":
+            if name.endswith("Reisa.scn"):
+                new_data, nscn = patch_reisa_scn_subviewport(data)
+                if nscn:
+                    print(f"[SCN]    patched Reisa.scn SubViewport 3000x4654 -> 1500x2327 ({nscn}/3 hits)")
+                data = new_data
+            elif name == "assets/project.binary":
                 new_data, nlog = patch_project_binary_logging(data)
                 if nlog:
                     print(f"[LOG]    enabled always-on verbose log.txt ({nlog} ECFG keys)")
