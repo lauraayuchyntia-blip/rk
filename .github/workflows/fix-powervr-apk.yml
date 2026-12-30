@@ -3,15 +3,14 @@ name: Fix ReisaKusuguri PowerVR Black Screen
 on:
   workflow_dispatch:
     inputs:
-      apk_path:
-        description: "Path ke APK input di repo"
+      apk_url:
+        description: "URL unduhan APK input"
         required: false
-        default: "ReisaKusuguri.apk"
+        default: "https://github.com/lauraayuchyntia-blip/rk/releases/download/rk/ReisaKusuguri.apk"
   push:
     paths:
       - ".github/workflows/fix-powervr-apk.yml"
       - "fix_reisa_powervr.py"
-      - "ReisaKusuguri.apk"
 
 jobs:
   patch-and-sign:
@@ -40,11 +39,17 @@ jobs:
           echo "BUILD_TOOLS=$BT" >> "$GITHUB_ENV"
           echo "Using build-tools: $BT"
 
-      - name: Patch shaders & downscale Live2D textures (PowerVR GE8320)
+      - name: Download ReisaKusuguri.apk from GitHub Release
+        env:
+          APK_URL: ${{ github.event.inputs.apk_url || 'https://github.com/lauraayuchyntia-blip/rk/releases/download/rk/ReisaKusuguri.apk' }}
         run: |
-          APK="${{ github.event.inputs.apk_path || 'ReisaKusuguri.apk' }}"
-          test -f "$APK" || { echo "APK not found: $APK"; exit 1; }
-          python3 fix_reisa_powervr.py "$APK" unsigned.apk
+          echo "Downloading: $APK_URL"
+          curl -fL --retry 3 --retry-delay 2 -o ReisaKusuguri.apk "$APK_URL"
+          ls -lh ReisaKusuguri.apk
+
+      - name: Patch shaders, downscale Live2D textures & enable auto log.txt
+        run: |
+          python3 fix_reisa_powervr.py ReisaKusuguri.apk unsigned.apk
 
       - name: Zipalign APK (4-byte / page aligned)
         run: '"$BUILD_TOOLS/zipalign" -f -p 4 unsigned.apk aligned.apk'
