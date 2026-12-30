@@ -1,0 +1,70 @@
+name: Fix ReisaKusuguri PowerVR Black Screen
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk_path:
+        description: "Path ke APK input di repo"
+        required: false
+        default: "ReisaKusuguri.apk"
+  push:
+    paths:
+      - ".github/workflows/fix-powervr-apk.yml"
+      - "fix_reisa_powervr.py"
+      - "ReisaKusuguri.apk"
+
+jobs:
+  patch-and-sign:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Pillow
+        run: python -m pip install --upgrade pip pillow
+
+      - name: Set up Java 17 (for apksigner/keytool)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Locate Android build-tools (zipalign & apksigner)
+        run: |
+          BT=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          echo "BUILD_TOOLS=$BT" >> "$GITHUB_ENV"
+          echo "Using build-tools: $BT"
+
+      - name: Patch shaders & downscale Live2D textures (PowerVR GE8320)
+        run: |
+          APK="${{ github.event.inputs.apk_path || 'ReisaKusuguri.apk' }}"
+          test -f "$APK" || { echo "APK not found: $APK"; exit 1; }
+          python3 fix_reisa_powervr.py "$APK" unsigned.apk
+
+      - name: Zipalign APK (4-byte / page aligned)
+        run: '"$BUILD_TOOLS/zipalign" -f -p 4 unsigned.apk aligned.apk'
+
+      - name: Generate keystore & sign APK (v1 + v2 + v3)
+        run: |
+          keytool -genkeypair -v -keystore debug.keystore \
+            -storepass android -alias androiddebugkey -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=ReisaPowerVRFix,O=LocalBuild,C=ID"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks debug.keystore --ks-pass pass:android \
+            --key-pass pass:android --ks-key-alias androiddebugkey \
+            --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+            --out ReisaKusuguri-PowerVR-Fixed.apk aligned.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose ReisaKusuguri-PowerVR-Fixed.apk
+
+      - name: Upload Fixed APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ReisaKusuguri-PowerVR-Fixed-APK
+          path: ReisaKusuguri-PowerVR-Fixed.apk
+          retention-days: 30
