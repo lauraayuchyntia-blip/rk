@@ -16,8 +16,11 @@ import os
 import re
 import struct
 import sys
+import urllib.request
 import zipfile
 from PIL import Image
+
+DEFAULT_APK_URL = "https://github.com/lauraayuchyntia-blip/rk/releases/download/rk/ReisaKusuguri.apk"
 
 def patch_shader(name: str, data: bytes) -> tuple[bytes, bool]:
     txt = data.decode("utf-8", errors="replace")
@@ -121,10 +124,21 @@ def patch_project_binary_logging(data: bytes) -> tuple[bytes, int]:
     return bytes(out), len(overrides)
 
 def main():
-    if len(sys.argv) != 3:
-        print("Usage: python3 fix_reisa_powervr.py <input.apk> <output_unsigned.apk>")
+    if len(sys.argv) == 1:
+        in_apk, out_apk = DEFAULT_APK_URL, "unsigned.apk"
+    elif len(sys.argv) == 3:
+        in_apk, out_apk = sys.argv[1], sys.argv[2]
+    else:
+        print("Usage: python3 fix_reisa_powervr.py [input.apk_or_url output_unsigned.apk]")
         sys.exit(1)
-    in_apk, out_apk = sys.argv[1], sys.argv[2]
+
+    if in_apk.startswith(("http://", "https://")):
+        local_in = "ReisaKusuguri.apk"
+        print(f"[DL]     downloading {in_apk} -> {local_in}")
+        req = urllib.request.Request(in_apk, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req) as resp, open(local_in, "wb") as f:
+            f.write(resp.read())
+        in_apk = local_in
     patched_shaders = 0
     patched_textures = 0
     saved_bytes = 0
