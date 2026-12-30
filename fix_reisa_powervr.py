@@ -163,6 +163,20 @@ def patch_reisa_scn_subviewport(data: bytes) -> tuple[bytes, int]:
         b = b.replace(old_sc, new_sc, 1)
         hits += 1
 
+    # 4. Compensate SubViewportContainer.offset_left (-1000 -> -250) and offset_top (-1527 -> -363.5)
+    #    so top-left stays EXACTLY (-310.0, -456.58) with size (1620, 2513) on screen!
+    old_ol = struct.pack("<If", 4, -1000.0)
+    new_ol = struct.pack("<If", 4, -250.0)
+    if old_ol in b:
+        b = b.replace(old_ol, new_ol, 1)
+        hits += 1
+
+    old_ot = struct.pack("<If", 4, -1527.0)
+    new_ot = struct.pack("<If", 4, -363.5)
+    if old_ot in b:
+        b = b.replace(old_ot, new_ot, 1)
+        hits += 1
+
     return bytes(b), hits
 
 def main():
@@ -196,7 +210,7 @@ def main():
             if name.endswith("Reisa.scn"):
                 new_data, nscn = patch_reisa_scn_subviewport(data)
                 if nscn:
-                    print(f"[SCN]    patched Reisa.scn SubViewport 3000x4654 -> 1500x2327 ({nscn}/3 hits)")
+                    print(f"[SCN]    patched Reisa.scn SubViewport 3000x4654 -> 1500x2327 ({nscn}/5 hits)")
                 data = new_data
             elif name == "assets/project.binary":
                 new_data, nlog = patch_project_binary_logging(data)
