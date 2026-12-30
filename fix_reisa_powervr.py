@@ -37,6 +37,13 @@ def patch_shader(name: str, data: bytes) -> tuple[bytes, bool]:
         txt = txt.replace("COLOR = vec4(color.rgb * color.a, color.a);",
                           "COLOR = vec4(color.rgb, color.a);")
 
+    # Fix 2b: Guard mask_mix against empty mask turning model invisible on PowerVR
+    if "2d_cubism_mask_mix.gdshader" in name:
+        txt = txt.replace(
+            "color_for_mask = color_for_mask * mask_val;",
+            "color_for_mask = color_for_mask * (mask_val > 0.001 ? mask_val : 1.0);"
+        )
+
     # Fix 3: Uncomment disabled mask write in cubism_extension shader
     if "cubism_extension" in name and "2d_cubism_mask.gdshader" in name:
         txt = txt.replace("//COLOR = channel * texture(tex_main, UV).a;",
@@ -149,9 +156,9 @@ def patch_reisa_scn_subviewport(data: bytes) -> tuple[bytes, int]:
         b = b.replace(old_pos, new_pos, 1)
         hits += 1
 
-    # 3. GDCubismUserModel.scale: Vector2(0.54, 0.54) -> Vector2(0.27, 0.27)
+    # 3. SubViewportContainer.scale: Vector2(0.54, 0.54) -> Vector2(1.08, 1.08) (2x to preserve exact on-screen size!)
     old_sc = struct.pack("<Iff", 10, 0.54, 0.54)
-    new_sc = struct.pack("<Iff", 10, 0.27, 0.27)
+    new_sc = struct.pack("<Iff", 10, 1.08, 1.08)
     if old_sc in b:
         b = b.replace(old_sc, new_sc, 1)
         hits += 1
